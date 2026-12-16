@@ -1,0 +1,74 @@
+name: sharded-build
+# Full m <= 111 build split over 20 free runners per wave (see ci/plan.py), then the audits.
+on:
+  push:
+    branches: [audit-build]
+  workflow_dispatch:
+
+jobs:
+  w1:
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 1}
+  w2:
+    needs: w1
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 2}
+  w3:
+    needs: w2
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 3}
+  w4:
+    needs: w3
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 4}
+  w5:
+    needs: w4
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 5}
+  w6:
+    needs: w5
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 6}
+  w7:
+    needs: w6
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/wave.yml
+    with: {wave: 7}
+  final:
+    needs: w7
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: lake exe cache get
+      - uses: actions/download-artifact@v4
+        with: {pattern: 'oleans-*', merge-multiple: true, path: .lake/build}
+      - name: Build everything (should be all replayed)
+        run: timeout 19000 lake build Collatz Collatz.Gelfond.Main
+      - name: No sorry, native_decide or axiom in the sources
+        run: |
+          if grep -rnE '(^|[^`])\bsorry\b|(^|[^`])native_decide|^\s*axiom\b' Collatz Collatz.lean; then
+            echo "forbidden construct found" >&2; exit 1
+          fi
+      - name: Axiom audit (every Collatz declaration)
+        run: |
+          lake env lean scripts/AxiomAudit.lean
+          # the root no longer imports Gelfond.Main (that import was cyclic), so audit it too
+          sed '1s/.*/import Collatz.Gelfond.Main/' scripts/AxiomAudit.lean > audit/AxiomAuditGelfond.lean
+          lake env lean audit/AxiomAuditGelfond.lean
+      - name: Main statement
+        run: lake env lean scripts/Statement.lean
+      - name: m <= 111 statement from Barina's 2^71 check only
+        run: lake env lean audit/AuditCheck111.lean
