@@ -24,6 +24,13 @@ for f in glob.glob('Collatz/**/*.lean', recursive=True) + ['Collatz.lean']:
     m = f[:-5].replace('/', '.')
     imp[m] = [l.split()[1] for l in open(f)
               if l.startswith('import ') and len(l.split()) > 1 and l.split()[1].startswith('Collatz')]
+# only what the headline theorems need (skips e.g. the BenchKernel benchmark)
+need, todo = set(), ['Collatz', 'Collatz.Gelfond.Main']
+while todo:
+    x = todo.pop()
+    if x in need or x not in imp: continue
+    need.add(x); todo.extend(imp[x])
+imp = {m: v for m, v in imp.items() if m in need}
 done = {m for m in imp if os.path.exists('.lake/build/lib/lean/' + m.replace('.', '/') + '.olean')}
 
 order, seen = [], set()
